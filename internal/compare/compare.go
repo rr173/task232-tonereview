@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"sync"
 
 	"task232-tonereview/internal/model"
 	"task232-tonereview/internal/normalize"
@@ -13,17 +14,18 @@ import (
 
 // 算法参数（可调阈值）。
 const (
-	ResamplePoints = 16           // 轮廓重采样点数
-	MaxClusterDist = 1.2          // 簇内最大 z-score 均方根距离
-	MinClusterSize = 2            // 每侧最小成员数
-	NoiseStdFactor = 2.5          // 噪声判定：轮廓标准差超过基线的倍数
-	MinGapBetween  = 0.8          // 两簇中心最小间距，低于则证据不足
+	ResamplePoints = 16  // 轮廓重采样点数
+	MaxClusterDist = 1.2 // 簇内最大 z-score 均方根距离
+	MinClusterSize = 2   // 每侧最小成员数
+	NoiseStdFactor = 2.5 // 噪声判定：轮廓标准差超过基线的倍数
+	MinGapBetween  = 0.8 // 两簇中心最小间距，低于则证据不足
 )
 
 // Analyzer 负责轮廓距离计算与对立证据簇生成。
 type Analyzer struct {
 	st   *store.Store
 	norm *normalize.Estimator
+	mu   sync.Mutex
 }
 
 // NewAnalyzer 构造对立分析器。
@@ -94,6 +96,8 @@ func StdOf(contours [][]float64, center []float64) float64 {
 // 步骤：按音段分组 -> 按声调标签分组 -> 每组轮廓 -> 标记噪声成员 -> 计算簇中心与距离 ->
 // 若两簇分离度足够则建立对立记录，否则标记证据不足。
 func (a *Analyzer) GenerateOppositions(batchID int64) ([]*model.ToneOpposition, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	us, err := a.st.ListUtterances(batchID, 0)
 	if err != nil {
 		return nil, err
