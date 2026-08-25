@@ -89,11 +89,10 @@ func (m *Manager) CreateUtterance(batchID, speakerID int64, segment, gloss, tone
 		return nil, fmt.Errorf("%w: need >= 3 samples, got %d", model.ErrInsufficientF0, len(samples))
 	}
 	digest := digestSamples(samples)
-	u, err := m.st.CreateUtterance(batchID, speakerID, segment, gloss, toneLabel, digest)
+	// 片段与采样在同一事务内写入：任一采样校验失败（F0 越界、时间倒退）
+	// 会整事务回滚，不在库中留下孤立片段记录。
+	u, err := m.st.CreateUtteranceWithF0(batchID, speakerID, segment, gloss, toneLabel, digest, samples)
 	if err != nil {
-		return nil, err
-	}
-	if err := m.st.SaveF0Samples(u.ID, samples); err != nil {
 		return nil, err
 	}
 	return u, nil

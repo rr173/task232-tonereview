@@ -16,7 +16,7 @@ func (s *Store) CreateUtterance(batchID, speakerID int64, segment, gloss, toneLa
 	res, err := s.db.Exec(
 		`INSERT INTO utterances(batch_id, speaker_id, segment, gloss, tone_label, state, sample_digest, created_at, updated_at)
 		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		batchID, speakerID, segment, gloss, toneLabel, model.UtteranceUsable, digest, now, now,
+		batchID, speakerID, segment, gloss, toneLabel, model.UtterancePending, digest, now, now,
 	)
 	if err != nil {
 		if isUniqueViolation(err) {
