@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"testing"
 
 	"task232-tonereview/internal/model"
@@ -76,5 +77,32 @@ func TestF0SaveIdempotent(t *testing.T) {
 	bad := []model.F0Sample{{TimeMS: 100, F0Hz: 200}, {TimeMS: 50, F0Hz: 205}}
 	if err := s.SaveF0Samples(u.ID, bad); err != model.ErrTimeRegression {
 		t.Fatalf("time regression err = %v, want ErrTimeRegression", err)
+	}
+}
+
+// TestF0SaveRejectsExcludedClip 验证已排除（终态）片段拒绝新的基频采样写入。
+func TestF0SaveRejectsExcludedClip(t *testing.T) {
+	s, _ := Open(":memory:")
+	defer s.Close()
+	b, _ := s.CreateBatch("B3", "t", "l", "r")
+	sp, _ := s.CreateSpeaker(b.ID, "SPK-E", "F")
+	u, _ := s.CreateUtterance(b.ID, sp.ID, "ma", "g", "T1", "digest-ex")
+	pts := []model.F0Sample{{TimeMS: 0, F0Hz: 200}, {TimeMS: 50, F0Hz: 205}, {TimeMS: 100, F0Hz: 210}}
+	// 先写一份采样并迁移到排除终态
+	if err := s.SaveF0Samples(u.ID, pts); err != nil {
+		t.Fatalf("save before exclude: %v", err)
+	}
+	if _, err := s.UpdateUtteranceState(u.ID, model.UtteranceExcluded); err != nil {
+		t.Fatalf("exclude clip: %v", err)
+	}
+	// 排除后再次写入必须失败，而非静默成功
+	err := s.SaveF0Samples(u.ID, pts)
+	if !errors.Is(err, model.ErrConflict) {
+		t.Fatalf("excluded clip save err = %v, want ErrConflict", err)
+	}
+	// 原采样保持不变（未被覆盖写入）
+	got, _ := s.ListF0Samples(u.ID)
+	if len(got) != len(pts) {
+		t.Fatalf("excluded clip samples mutated: got %d, want %d", len(got), len(pts))
 	}
 }

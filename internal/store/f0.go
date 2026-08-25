@@ -10,14 +10,14 @@ import (
 // ---------- 基频采样 ----------
 
 // SaveF0Samples 覆盖写入片段的基频采样（先删后插，保证幂等），
-// 校验时间严格递增与 F0 合理区间。
+// 校验时间严格递增与 F0 合理区间。已排除（终态）片段拒绝写入。
 func (s *Store) SaveF0Samples(utteranceID int64, pts []model.F0Sample) error {
 	var state string
 	if err := s.db.QueryRow(`SELECT state FROM utterances WHERE id = ?`, utteranceID).Scan(&state); err != nil {
 		return err
 	}
 	if state == model.UtteranceExcluded {
-		return nil
+		return fmt.Errorf("%w: excluded clip is immutable", model.ErrConflict)
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
