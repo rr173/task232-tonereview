@@ -136,6 +136,24 @@ func (s *Store) UpdateBatchState(id int64, state string) (*model.FieldBatch, err
 	return b, nil
 }
 
+// rejectIfBatchArchivedTx 在事务内原子校验批次是否已封存（终态）。
+// 与插入片段同一事务执行，杜绝「先读后写」的 TOCTOU 竞态：批次一旦被归档
+// 操作转入 archived，并发导入请求都在此被拒绝，不会留下新的发音片段。
+func rejectIfBatchArchivedTx(tx *sql.Tx, batchID int64) error {
+	var state string
+	err := tx.QueryRow(`SELECT state FROM field_batches WHERE id = ?`, batchID).Scan(&state)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return model.ErrNotFound
+		}
+		return fmt.Errorf("load batch state: %w", err)
+	}
+	if state == model.BatchArchived {
+		return fmt.Errorf("%w: batch archived", model.ErrConflict)
+	}
+	return nil
+}
+
 // UpdateBatchStateIfCurrent performs a compare-and-swap state transition so
 // concurrent callers cannot both claim the same lifecycle edge.
 func (s *Store) UpdateBatchStateIfCurrent(id int64, from, state string) (*model.FieldBatch, error) {

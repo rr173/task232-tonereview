@@ -60,13 +60,10 @@ func (m *Manager) CreateSpeaker(batchID int64, name, sex string) (*model.Speaker
 }
 
 // CreateUtterance 创建发音片段；校验说话人归属批次、音段非空、声调标签非空，
-// 并按摘要幂等（同录音重复导入返回 ErrDuplicate）。
+// 并按摘要幂等（同录音重复导入返回 ErrDuplicate）。批次封存校验由仓储层在
+// 创建事务内原子完成，杜绝并发导入与归档之间的竞态。
 func (m *Manager) CreateUtterance(batchID, speakerID int64, segment, gloss, toneLabel string,
 	samples []model.F0Sample) (*model.Utterance, error) {
-	_, err := m.st.GetBatch(batchID)
-	if err != nil {
-		return nil, err
-	}
 	sp, err := m.st.GetSpeaker(speakerID)
 	if err != nil {
 		return nil, err

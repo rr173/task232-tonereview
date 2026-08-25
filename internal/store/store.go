@@ -25,7 +25,7 @@ func Open(path string) (*Store, error) {
 			}
 		}
 	}
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", dsn(path))
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
@@ -170,6 +170,17 @@ func (s *Store) migrate() error {
 
 // nowUTC 返回统一格式的时间字符串（RFC3339Nano）。
 func nowUTC() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+
+// dsn 在数据库路径上附加 _txlock=immediate，使每个事务以 BEGIN IMMEDIATE
+// 开启：在读取前即获取写锁，把「读状态—写片段」收敛成相对归档操作原子的临界区，
+// 从而堵住并发导入与封存之间的 TOCTOU 竞态，确保批次封存后不会留下新片段。
+// :memory: 数据库不接受查询串，按原样返回。
+func dsn(path string) string {
+	if path == ":memory:" {
+		return path
+	}
+	return path + "?_txlock=immediate"
+}
 
 func parseTime(s string) time.Time {
 	t, _ := time.Parse(time.RFC3339Nano, s)

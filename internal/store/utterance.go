@@ -31,12 +31,19 @@ func (s *Store) CreateUtterance(batchID, speakerID int64, segment, gloss, toneLa
 // CreateUtteranceWithF0 atomically creates a clip and its samples. A failed
 // sample validation must not leave a clip without its evidence points.
 func (s *Store) CreateUtteranceWithF0(batchID, speakerID int64, segment, gloss, toneLabel, digest string, pts []model.F0Sample) (*model.Utterance, error) {
-	now := nowUTC()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
+	// 在同一事务内原子校验批次未封存，杜绝与归档操作之间的 TOCTOU 竞态：
+	// 批次一旦封存，并发导入请求都会在此被拒绝，不会留下新片段。
+	if err := rejectIfBatchArchivedTx(tx, batchID); err != nil {
+		return nil, err
+	}
+	// now 在事务取得写锁之后采样，使其反映真实提交顺序：若插入发生在归档之后，
+	// 事务会因上面的校验失败而中止；故留存片段的 created_at 必不晚于归档时刻。
+	now := nowUTC()
 	res, err := tx.Exec(
 		`INSERT INTO utterances(batch_id, speaker_id, segment, gloss, tone_label, state, sample_digest, created_at, updated_at)
 		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -125,8 +132,7 @@ func (s *Store) UpdateUtteranceState(id int64, state string) (*model.Utterance, 
 }
 
 // UpdateUtteranceStateIfCurrent performs a compare-and-swap transition.
-func (s *Store) UpdateUtteranceStateIfCurrent(id int64, from, state string) (*model.Utterance, error) {
-	now := nowUTC()
+func (s *Store) UpdateUtteranceStateIfCurrent(id int64, from, state string) (*model.Utterance, error) {	now := nowUTC()
 	res, err := s.db.Exec(`UPDATE utterances SET state = ?, updated_at = ? WHERE id = ? AND state = ?`, state, now, id, from)
 	if err != nil {
 		return nil, err
