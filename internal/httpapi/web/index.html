@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>声调证据复核台</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">FIELD LINGUISTICS / EVIDENCE REVIEW</p>
+      <h1>濒危语言声调证据复核台</h1>
+      <p class="lede">导入词条片段与基频采样，按说话人基线归一化，再复核最小对立证据与冻结分析版本。</p>
+    </header>
+
+    <section class="panel workflow">
+      <div class="panel-title"><h2>开始一个田野批次</h2><span id="health" class="pill">检查服务中…</span></div>
+      <form id="batch-form">
+        <label>批次编号<input name="code" value="FIELD-2026-03" required></label>
+        <label>批次标题<input name="title" value="样例声调复核" required></label>
+        <label>目标语言<input name="language" value="Hmong"></label>
+        <label>研究者<input name="researcher" value="Field Linguist"></label>
+        <button type="submit">创建批次</button>
+      </form>
+      <p id="batch-result" class="hint">批次创建后，可继续从 API 导入说话人、片段和基频轨迹。</p>
+    </section>
+
+    <section class="grid">
+      <article class="panel">
+        <div class="panel-title"><h2>当前批次</h2><button id="refresh" class="secondary">刷新</button></div>
+        <div id="batches" class="empty">正在读取批次…</div>
+      </article>
+      <article class="panel evidence">
+        <h2>复核路径</h2>
+        <ol>
+          <li>导入说话人与词条发音片段</li>
+          <li>重算说话人基线并归一化基频轮廓</li>
+          <li>生成最小对立证据簇并排除噪声</li>
+          <li>裁决对立关系，发布并冻结分析版本</li>
+        </ol>
+        <p class="hint">冻结版本是可引用的证据快照；后续修订通过替代版本完成。</p>
+      </article>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
