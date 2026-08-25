@@ -129,3 +129,29 @@ func (s *Store) UpdateBatchState(id int64, state string) (*model.FieldBatch, err
 	}
 	return b, nil
 }
+
+// UpdateBatchStateIfCurrent performs a compare-and-swap state transition so
+// concurrent callers cannot both claim the same lifecycle edge.
+func (s *Store) UpdateBatchStateIfCurrent(id int64, from, state string) (*model.FieldBatch, error) {
+	now := nowUTC()
+	res, err := s.db.Exec(`UPDATE field_batches SET state = ?, updated_at = ? WHERE id = ? AND state = ?`, state, now, id, from)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		if _, err := s.GetBatch(id); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("%w: batch state changed concurrently", model.ErrConflict)
+	}
+	b, err := s.GetBatch(id)
+	if err != nil {
+		return nil, err
+	}
+	if state == model.BatchArchived {
+		t := parseTime(now)
+		b.ArchivedAt = &t
+	}
+	return b, nil
+}

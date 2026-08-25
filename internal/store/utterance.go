@@ -8,7 +8,6 @@ import (
 	"task232-tonereview/internal/model"
 )
 
-
 // ---------- 发音片段 ----------
 
 // CreateUtterance 创建发音片段；同摘要（幂等键）返回 ErrDuplicate。
@@ -26,6 +25,39 @@ func (s *Store) CreateUtterance(batchID, speakerID int64, segment, gloss, toneLa
 		return nil, fmt.Errorf("insert utterance: %w", err)
 	}
 	id, _ := res.LastInsertId()
+	return s.GetUtterance(id)
+}
+
+// CreateUtteranceWithF0 atomically creates a clip and its samples. A failed
+// sample validation must not leave a clip without its evidence points.
+func (s *Store) CreateUtteranceWithF0(batchID, speakerID int64, segment, gloss, toneLabel, digest string, pts []model.F0Sample) (*model.Utterance, error) {
+	now := nowUTC()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(
+		`INSERT INTO utterances(batch_id, speaker_id, segment, gloss, tone_label, state, sample_digest, created_at, updated_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		batchID, speakerID, segment, gloss, toneLabel, model.UtterancePending, digest, now, now,
+	)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return nil, model.ErrDuplicate
+		}
+		return nil, fmt.Errorf("insert utterance: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	if err := saveF0SamplesTx(tx, id, pts); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 	return s.GetUtterance(id)
 }
 
@@ -92,4 +124,19 @@ func (s *Store) UpdateUtteranceState(id int64, state string) (*model.Utterance, 
 	return s.GetUtterance(id)
 }
 
-
+// UpdateUtteranceStateIfCurrent performs a compare-and-swap transition.
+func (s *Store) UpdateUtteranceStateIfCurrent(id int64, from, state string) (*model.Utterance, error) {
+	now := nowUTC()
+	res, err := s.db.Exec(`UPDATE utterances SET state = ?, updated_at = ? WHERE id = ? AND state = ?`, state, now, id, from)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		if _, err := s.GetUtterance(id); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("%w: clip state changed concurrently", model.ErrConflict)
+	}
+	return s.GetUtterance(id)
+}

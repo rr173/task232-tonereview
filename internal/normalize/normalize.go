@@ -52,7 +52,7 @@ func (e *Estimator) RecomputeBaseline(speakerID int64) (*SpeakerBaseline, error)
 	}
 	var vals []float64
 	for _, u := range us {
-		if u.State != model.UtteranceUsable && u.State != model.UtterancePending {
+		if u.State != model.UtteranceUsable {
 			continue
 		}
 		samples, err := e.st.ListF0Samples(u.ID)
@@ -95,6 +95,9 @@ func (e *Estimator) NormalizeUtterance(utteranceID int64) ([]model.NormalizedPoi
 	if err != nil {
 		return nil, err
 	}
+	if sp.SampleCount == 0 || sp.BaseStdST <= 0 {
+		return nil, fmt.Errorf("%w: baseline not computed for speaker %d", model.ErrInsufficientF0, sp.ID)
+	}
 	samples, err := e.st.ListF0Samples(utteranceID)
 	if err != nil {
 		return nil, err
@@ -116,6 +119,9 @@ func (e *Estimator) NormalizeBatch(batchID int64) (int, error) {
 	}
 	count := 0
 	for _, u := range us {
+		if u.State != model.UtteranceUsable {
+			continue
+		}
 		if _, err := e.NormalizeUtterance(u.ID); err != nil {
 			return count, err
 		}

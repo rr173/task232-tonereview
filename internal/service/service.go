@@ -2,6 +2,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 
 	"task232-tonereview/internal/compare"
@@ -14,11 +15,11 @@ import (
 
 // Service 聚合各领域管理器。
 type Service struct {
-	st       *store.Store
-	Field    *field.Manager
-	Normal   *normalize.Estimator
-	Analyze  *compare.Analyzer
-	Ruling   *ruling.Manager
+	st      *store.Store
+	Field   *field.Manager
+	Normal  *normalize.Estimator
+	Analyze *compare.Analyzer
+	Ruling  *ruling.Manager
 }
 
 // New 构造服务。
@@ -105,19 +106,20 @@ func ModelErrToHTTP(err error) (int, string) {
 	switch {
 	case err == nil:
 		return 200, ""
-	case err == model.ErrNotFound:
+	case errors.Is(err, model.ErrNotFound):
 		return 404, "resource not found"
-	case err == model.ErrDuplicate:
+	case errors.Is(err, model.ErrDuplicate):
 		return 409, "duplicate resource"
-	case err == model.ErrFrozenVersion:
+	case errors.Is(err, model.ErrFrozenVersion):
 		return 409, "frozen version is immutable"
 	case model.IsStateError(err):
 		return 409, err.Error()
-	case err == model.ErrInvalidInput ||
-		err == model.ErrTimeRegression ||
-		err == model.ErrUnknownSpeaker ||
-		err == model.ErrSegmentMissing ||
-		err == model.ErrInsufficientF0:
+	case errors.Is(err, model.ErrInvalidInput) ||
+		errors.Is(err, model.ErrTimeRegression) ||
+		errors.Is(err, model.ErrUnknownSpeaker) ||
+		errors.Is(err, model.ErrSegmentMissing) ||
+		errors.Is(err, model.ErrInsufficientF0) ||
+		errors.Is(err, model.ErrConflict):
 		return 400, err.Error()
 	default:
 		return 500, err.Error()

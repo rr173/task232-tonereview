@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"fmt"
 
 	"task232-tonereview/internal/model"
@@ -16,6 +17,13 @@ func (s *Store) SaveF0Samples(utteranceID int64, pts []model.F0Sample) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := saveF0SamplesTx(tx, utteranceID, pts); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func saveF0SamplesTx(tx *sql.Tx, utteranceID int64, pts []model.F0Sample) error {
 	if _, err := tx.Exec(`DELETE FROM f0_samples WHERE utterance_id = ?`, utteranceID); err != nil {
 		return err
 	}
@@ -34,7 +42,7 @@ func (s *Store) SaveF0Samples(utteranceID int64, pts []model.F0Sample) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // ListF0Samples 读取片段基频采样（按时间升序）。

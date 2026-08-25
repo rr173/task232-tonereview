@@ -40,7 +40,7 @@ func (m *Manager) TransitionBatch(id int64, to string) (*model.FieldBatch, error
 	if err := model.CheckTransition("batch", b.State, to, model.ValidBatchTransitions); err != nil {
 		return nil, err
 	}
-	return m.st.UpdateBatchState(id, to)
+	return m.st.UpdateBatchStateIfCurrent(id, b.State, to)
 }
 
 // CreateSpeaker 在批次下创建说话人；要求批次存在且未封存。
@@ -89,14 +89,26 @@ func (m *Manager) CreateUtterance(batchID, speakerID int64, segment, gloss, tone
 		return nil, fmt.Errorf("%w: need >= 3 samples, got %d", model.ErrInsufficientF0, len(samples))
 	}
 	digest := digestSamples(samples)
-	u, err := m.st.CreateUtterance(batchID, speakerID, segment, gloss, toneLabel, digest)
+	return m.st.CreateUtteranceWithF0(batchID, speakerID, segment, gloss, toneLabel, digest, samples)
+}
+
+// SaveF0Samples is the lifecycle-aware write path used by HTTP clients.
+func (m *Manager) SaveF0Samples(utteranceID int64, samples []model.F0Sample) error {
+	u, err := m.st.GetUtterance(utteranceID)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := m.st.SaveF0Samples(u.ID, samples); err != nil {
-		return nil, err
+	b, err := m.st.GetBatch(u.BatchID)
+	if err != nil {
+		return err
 	}
-	return u, nil
+	if b.State == model.BatchArchived || u.State == model.UtteranceExcluded {
+		return fmt.Errorf("%w: clip is immutable", model.ErrConflict)
+	}
+	if len(samples) < 3 {
+		return fmt.Errorf("%w: need >= 3 samples, got %d", model.ErrInsufficientF0, len(samples))
+	}
+	return m.st.SaveF0Samples(utteranceID, samples)
 }
 
 // TransitionUtterance 校验片段状态迁移（噪声/排除/恢复可用）。
@@ -108,7 +120,7 @@ func (m *Manager) TransitionUtterance(id int64, to string) (*model.Utterance, er
 	if err := model.CheckTransition("utterance", u.State, to, model.ValidUtteranceTransitions); err != nil {
 		return nil, err
 	}
-	return m.st.UpdateUtteranceState(id, to)
+	return m.st.UpdateUtteranceStateIfCurrent(id, u.State, to)
 }
 
 // digestSamples 由基频采样的 (time_ms,f0_hz) 序列计算 SHA-256 摘要作为幂等键。

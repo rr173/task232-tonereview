@@ -114,11 +114,9 @@ func (s *Server) handleSaveF0(w http.ResponseWriter, r *http.Request) {
 	for _, p := range req.Samples {
 		samples = append(samples, model.F0Sample{TimeMS: p.TimeMS, F0Hz: p.F0Hz})
 	}
-	if err := s.svc.Store().SaveF0Samples(id, samples); err != nil {
+	if err := s.svc.Field.SaveF0Samples(id, samples); err != nil {
 		fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "utterance_id": id, "count": len(samples)})
 }
-
-
