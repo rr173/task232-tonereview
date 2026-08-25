@@ -45,7 +45,7 @@ func (m *Manager) RuleOpposition(oppositionID int64, action, note, ruledBy strin
 	if err := model.CheckTransition("opposition", o.State, action, model.ValidOppositionTransitions); err != nil {
 		return nil, err
 	}
-	upd, err := m.st.UpdateOppositionState(oppositionID, action, note, ruledBy)
+	upd, err := m.st.UpdateOppositionStateIfCurrent(oppositionID, o.State, action, note, ruledBy)
 	if err != nil {
 		return nil, err
 	}

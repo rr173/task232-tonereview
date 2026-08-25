@@ -111,7 +111,13 @@ func (s *Store) ListBatches(state string) ([]*model.FieldBatch, error) {
 // UpdateBatchState 更新批次状态，返回更新后的批次。
 func (s *Store) UpdateBatchState(id int64, state string) (*model.FieldBatch, error) {
 	now := nowUTC()
-	res, err := s.db.Exec(`UPDATE field_batches SET state = ?, updated_at = ? WHERE id = ?`, state, now, id)
+	query := `UPDATE field_batches SET state = ?, updated_at = ? WHERE id = ?`
+	args := []any{state, now, id}
+	if state == model.BatchArchived {
+		query = `UPDATE field_batches SET state = ?, updated_at = ?, archived_at = ? WHERE id = ?`
+		args = []any{state, now, now, id}
+	}
+	res, err := s.db.Exec(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +140,13 @@ func (s *Store) UpdateBatchState(id int64, state string) (*model.FieldBatch, err
 // concurrent callers cannot both claim the same lifecycle edge.
 func (s *Store) UpdateBatchStateIfCurrent(id int64, from, state string) (*model.FieldBatch, error) {
 	now := nowUTC()
-	res, err := s.db.Exec(`UPDATE field_batches SET state = ?, updated_at = ? WHERE id = ? AND state = ?`, state, now, id, from)
+	query := `UPDATE field_batches SET state = ?, updated_at = ? WHERE id = ? AND state = ?`
+	args := []any{state, now, id, from}
+	if state == model.BatchArchived {
+		query = `UPDATE field_batches SET state = ?, updated_at = ?, archived_at = ? WHERE id = ? AND state = ?`
+		args = []any{state, now, now, id, from}
+	}
+	res, err := s.db.Exec(query, args...)
 	if err != nil {
 		return nil, err
 	}

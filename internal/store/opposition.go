@@ -112,6 +112,25 @@ func (s *Store) UpdateOppositionState(id int64, state, note, ruledBy string) (*m
 	return s.GetOpposition(id)
 }
 
+// UpdateOppositionStateIfCurrent performs a compare-and-swap ruling transition.
+func (s *Store) UpdateOppositionStateIfCurrent(id int64, from, state, note, ruledBy string) (*model.ToneOpposition, error) {
+	now := nowUTC()
+	res, err := s.db.Exec(
+		`UPDATE tone_oppositions SET state = ?, note = ?, ruled_by = ?, ruled_at = ? WHERE id = ? AND state = ?`,
+		state, note, ruledBy, now, id, from)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		if _, err := s.GetOpposition(id); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("%w: opposition state changed concurrently", model.ErrConflict)
+	}
+	return s.GetOpposition(id)
+}
+
 // ---------- 对立证据簇 ----------
 
 // AddEvidence 追加一条对立证据簇成员；重复成员（同对立+同片段）先删后插。
