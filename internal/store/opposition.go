@@ -10,7 +10,8 @@ import (
 
 // ---------- 声调对立 ----------
 
-// CreateOpposition 创建候选声调对立；同批次同音段同调对冲突返回 ErrDuplicate。
+// CreateOpposition 创建候选声调对立；同批次同音段同调对冲突返回 ErrDuplicate，
+// 供上层在并发竞态时复用既有的规范对立记录。
 func (s *Store) CreateOpposition(batchID int64, segment, toneA, toneB string, meanDist float64) (*model.ToneOpposition, error) {
 	now := nowUTC()
 	res, err := s.db.Exec(
@@ -20,12 +21,38 @@ func (s *Store) CreateOpposition(batchID int64, segment, toneA, toneB string, me
 	)
 	if err != nil {
 		if isUniqueViolation(err) {
-			return nil, fmt.Errorf("insert opposition: %w", err)
+			return nil, model.ErrDuplicate
 		}
 		return nil, fmt.Errorf("insert opposition: %w", err)
 	}
 	id, _ := res.LastInsertId()
 	return s.GetOpposition(id)
+}
+
+// FindOpposition 按批次/音段/调对查找对立记录（调对顺序无关：A/B 与 B/A 视为同一对立）。
+// 找不到返回 ErrNotFound，供 findOrCreate 在并发竞态后复用规范记录。
+func (s *Store) FindOpposition(batchID int64, segment, toneA, toneB string) (*model.ToneOpposition, error) {
+	row := s.db.QueryRow(
+		`SELECT id, batch_id, segment, tone_a, tone_b, state, mean_dist, note, ruled_by, COALESCE(ruled_at, ''), created_at
+		 FROM tone_oppositions
+		 WHERE batch_id = ? AND segment = ?
+		   AND ((tone_a = ? AND tone_b = ?) OR (tone_a = ? AND tone_b = ?))`,
+		batchID, segment, toneA, toneB, toneB, toneA)
+	var o model.ToneOpposition
+	var ruledAt, createdAt string
+	if err := row.Scan(&o.ID, &o.BatchID, &o.Segment, &o.ToneA, &o.ToneB, &o.State,
+		&o.MeanDist, &o.Note, &o.RuledBy, &ruledAt, &createdAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, model.ErrNotFound
+		}
+		return nil, err
+	}
+	o.CreatedAt = parseTime(createdAt)
+	if ruledAt != "" {
+		t := parseTime(ruledAt)
+		o.RuledAt = &t
+	}
+	return &o, nil
 }
 
 // GetOpposition 按 id 查询对立。

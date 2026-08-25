@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // 纯 Go SQLite 驱动，CGO_ENABLED=0 可构建
@@ -14,6 +15,19 @@ import (
 // Store 持有数据库连接并暴露各实体仓储。
 type Store struct {
 	db *sql.DB
+}
+
+// openDSN 组装 modernc.org/sqlite 的连接字符串，使每个连接都生效：
+// WAL 提升并发读，busy_timeout 在写事务并发时让后续写短暂等待而非立即 SQLITE_BUSY，
+// 配合批次级串行化兜底跨批次并发生成时的写锁冲突。
+func openDSN(path string) string {
+	if path == ":memory:" {
+		path = "file::memory:?cache=shared"
+	}
+	if strings.Contains(path, "?") {
+		return path + "&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
+	}
+	return path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
 }
 
 // Open 打开（必要时创建）SQLite 数据库并执行迁移。
@@ -25,19 +39,12 @@ func Open(path string) (*Store, error) {
 			}
 		}
 	}
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", openDSN(path))
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
-	// 现代 SQLite 建议启用 WAL，提升并发读。
-	if _, err := db.Exec(`PRAGMA journal_mode=WAL`); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("enable wal: %w", err)
-	}
-	if _, err := db.Exec(`PRAGMA foreign_keys=ON`); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("enable fk: %w", err)
-	}
+	// WAL 模式下 SQLite 仍单写：限制连接数以减少跨连接写锁竞争，
+	// 每个连接已通过 DSN pragma 配好 busy_timeout 兜底。
 	db.SetMaxOpenConns(4)
 	s := &Store{db: db}
 	if err := s.migrate(); err != nil {

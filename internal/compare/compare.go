@@ -2,9 +2,11 @@
 package compare
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"sort"
+	"sync"
 
 	"task232-tonereview/internal/model"
 	"task232-tonereview/internal/normalize"
@@ -24,11 +26,27 @@ const (
 type Analyzer struct {
 	st   *store.Store
 	norm *normalize.Estimator
+
+	mu    sync.Mutex
+	locks map[int64]*sync.Mutex
 }
 
 // NewAnalyzer 构造对立分析器。
 func NewAnalyzer(st *store.Store, norm *normalize.Estimator) *Analyzer {
-	return &Analyzer{st: st, norm: norm}
+	return &Analyzer{st: st, norm: norm, locks: make(map[int64]*sync.Mutex)}
+}
+
+// batchLock 返回批次级互斥锁，串行化同批次的对立生成，避免 findOrCreate 的
+// 读写竞态、证据簇交错写入与 SQLite 写锁冲突。
+func (a *Analyzer) batchLock(batchID int64) *sync.Mutex {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	l, ok := a.locks[batchID]
+	if !ok {
+		l = &sync.Mutex{}
+		a.locks[batchID] = l
+	}
+	return l
 }
 
 // contour 提取并重采样片段轮廓（z-score 序列）。
@@ -94,6 +112,12 @@ func StdOf(contours [][]float64, center []float64) float64 {
 // 步骤：按音段分组 -> 按声调标签分组 -> 每组轮廓 -> 标记噪声成员 -> 计算簇中心与距离 ->
 // 若两簇分离度足够则建立对立记录，否则标记证据不足。
 func (a *Analyzer) GenerateOppositions(batchID int64) ([]*model.ToneOpposition, error) {
+	// 同批次串行化整个读取-生成-写入过程：多请求并发触发生成时复用同一规范对立记录，
+	// 避免重复插入、证据簇交错写入与 SQLite 写锁冲突。
+	l := a.batchLock(batchID)
+	l.Lock()
+	defer l.Unlock()
+
 	us, err := a.st.ListUtterances(batchID, 0)
 	if err != nil {
 		return nil, err
@@ -228,17 +252,24 @@ func oscillationCount(c []float64) int {
 }
 
 // findOrCreate 查找同音段同调对对立，否则创建。
+// 调对顺序无关：A/B 与 B/A 视为同一对立。并发竞态导致 CreateOpposition 命中唯一约束时，
+// 回退查找既有的规范记录复用，保证不出现重复记录，也不向调用方抛错。
 func (a *Analyzer) findOrCreate(batchID int64, seg, toneA, toneB string, dist float64) (*model.ToneOpposition, error) {
-	list, err := a.st.ListOppositions(batchID, "")
-	if err != nil {
+	// 快路径：优先复用既有规范记录。
+	if o, err := a.st.FindOpposition(batchID, seg, toneA, toneB); err == nil {
+		return o, nil
+	} else if !errors.Is(err, model.ErrNotFound) {
 		return nil, err
 	}
-	for _, o := range list {
-		if o.Segment == seg && ((o.ToneA == toneA && o.ToneB == toneB) || (o.ToneA == toneB && o.ToneB == toneA)) {
-			return o, nil
+	// 创建；若并发请求已抢先插入同一调对，复用其规范记录。
+	opp, err := a.st.CreateOpposition(batchID, seg, toneA, toneB, dist)
+	if err != nil {
+		if errors.Is(err, model.ErrDuplicate) {
+			return a.st.FindOpposition(batchID, seg, toneA, toneB)
 		}
+		return nil, err
 	}
-	return a.st.CreateOpposition(batchID, seg, toneA, toneB, dist)
+	return opp, nil
 }
 
 // groupBySegment 按音段分组片段。

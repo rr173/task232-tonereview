@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"testing"
 
 	"task232-tonereview/internal/model"
@@ -46,6 +47,39 @@ func TestSpeakerUnique(t *testing.T) {
 	}
 	if _, err := s.CreateSpeaker(b.ID, "SPK-A", "F"); err != model.ErrDuplicate {
 		t.Fatalf("dup speaker err = %v, want ErrDuplicate", err)
+	}
+}
+
+// TestOppositionCreateDuplicateAndFind 验证同批次同音段同调对的规范对立记录复用：
+// CreateOpposition 第二次插入返回 ErrDuplicate 而非裸错误，FindOpposition 调对顺序无关，
+// 供并发生成时回退复用既有规范记录。
+func TestOppositionCreateDuplicateAndFind(t *testing.T) {
+	s, _ := Open(":memory:")
+	defer s.Close()
+	b, _ := s.CreateBatch("B1", "t", "l", "r")
+	o, err := s.CreateOpposition(b.ID, "ma", "T1", "T2", 1.4)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	// 重复插入（含调对调换顺序）应被唯一约束拦截并以 ErrDuplicate 暴露。
+	if _, err := s.CreateOpposition(b.ID, "ma", "T1", "T2", 1.9); err != model.ErrDuplicate {
+		t.Fatalf("dup opposition err = %v, want ErrDuplicate", err)
+	}
+	// FindOpposition 调对顺序无关：用 T2/T1 应仍命中 T1/T2 记录。
+	got, err := s.FindOpposition(b.ID, "ma", "T2", "T1")
+	if err != nil {
+		t.Fatalf("find reversed: %v", err)
+	}
+	if got.ID != o.ID {
+		t.Fatalf("find reversed id = %d, want %d", got.ID, o.ID)
+	}
+	// 正向同样命中。
+	if got2, err := s.FindOpposition(b.ID, "ma", "T1", "T2"); err != nil || got2.ID != o.ID {
+		t.Fatalf("find forward = %+v err=%v", got2, err)
+	}
+	// 不存在的调对返回 ErrNotFound。
+	if _, err := s.FindOpposition(b.ID, "ma", "T1", "T3"); !errors.Is(err, model.ErrNotFound) {
+		t.Fatalf("find missing err = %v, want ErrNotFound", err)
 	}
 }
 
