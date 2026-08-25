@@ -16,6 +16,8 @@ go run ./cmd/tonereview --smoke-test
 go run ./cmd/tonereview --addr :8080 --db ./tonereview.db
 ```
 
+启动服务后访问 `http://localhost:8080/` 可打开内置声调证据复核页面；页面会调用 `/api/health` 和 `/api/batches`，并支持创建田野批次。
+
 ## API 入口（前缀 /api）
 
 | 能力 | 入口 |

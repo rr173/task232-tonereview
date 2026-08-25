@@ -31,6 +31,8 @@ go run ./cmd/tonereview --addr :8080 --db ./tonereview.db
 
 ## API 入口（前缀 /api）
 
+启动服务后访问 `http://localhost:8080/` 可打开内置复核页面。页面提供批次创建、服务健康检查和批次浏览，并引导研究者继续从 API 完成说话人、片段、基频、对立和版本复核。
+
 | 能力 | 入口 |
 | --- | --- |
 | 批次 | POST/GET /api/batches，GET/PATCH /api/batches/{id}，POST /api/batches/{id}/archive |

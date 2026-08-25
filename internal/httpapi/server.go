@@ -2,13 +2,21 @@
 package httpapi
 
 import (
+	"embed"
 	"encoding/json"
+	"io/fs"
 	"log"
 	"net/http"
 	"time"
 
 	"task232-tonereview/internal/service"
 )
+
+// frontendFiles embeds the small review page so the service remains a
+// self-contained Web application in the container.
+//
+//go:embed web/*
+var frontendFiles embed.FS
 
 // Server 持有服务与路由。
 type Server struct {
@@ -37,6 +45,11 @@ func (s *Server) Start() error {
 
 // routes 注册全部 API 路由（统一 /api 前缀）。
 func (s *Server) routes() {
+	frontend, err := fs.Sub(frontendFiles, "web")
+	if err != nil {
+		panic(err)
+	}
+	s.mux.Handle("GET /", http.FileServer(http.FS(frontend)))
 	// 批次
 	s.mux.HandleFunc("POST /api/batches", s.handleCreateBatch)
 	s.mux.HandleFunc("GET /api/batches", s.handleListBatches)
