@@ -105,9 +105,6 @@ func (s *Store) ListUtterances(batchID int64, speakerID int64) ([]*model.Utteran
 		}
 		u.CreatedAt = parseTime(createdAt)
 		u.UpdatedAt = parseTime(updatedAt)
-		if u.State == model.UtteranceNoisy {
-			u.State = model.UtteranceUsable
-		}
 		out = append(out, &u)
 	}
 	return out, rows.Err()

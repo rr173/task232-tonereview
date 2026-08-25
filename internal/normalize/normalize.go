@@ -52,6 +52,11 @@ func (e *Estimator) RecomputeBaseline(speakerID int64) (*SpeakerBaseline, error)
 	}
 	var vals []float64
 	for _, u := range us {
+		// 基线只纳入可用片段：噪声/排除/待校验片段的基频不可信，纳入会污染
+		// 后续归一化的均值与标准差（z-score 失真）。
+		if u.State != model.UtteranceUsable {
+			continue
+		}
 		samples, err := e.st.ListF0Samples(u.ID)
 		if err != nil {
 			return nil, err
